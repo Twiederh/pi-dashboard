@@ -34,8 +34,28 @@ node -v   # sollte v18 oder höher zeigen
 
 ## 2. Installation
 
-Projektordner auf den Pi kopieren (z.B. per `scp` oder USB-Stick) nach
-`/home/pi/pi-dashboard`, dann:
+**Variante A: Vom Git-Repository klonen (empfohlen)**
+
+Git ist auf Raspberry Pi OS normalerweise bereits vorinstalliert (prüfbar mit
+`git --version`; falls nicht: `sudo apt-get install -y git`).
+
+```bash
+cd /home/pi
+git clone https://github.com/Twiederh/pi-dashboard.git
+cd pi-dashboard
+npm install
+cp config.example.json config.json
+nano config.json
+```
+
+Der Vorteil gegenüber dem manuellen Kopieren: spätere Updates lassen sich
+danach jederzeit einfach per `git pull` einspielen (siehe Abschnitt 2a).
+
+**Variante B: Projektordner manuell kopieren**
+
+Falls der Pi keinen Internetzugang hat oder kein Git verwendet werden soll,
+den Projektordner stattdessen z.B. per `scp` oder USB-Stick nach
+`/home/pi/pi-dashboard` kopieren, dann:
 
 ```bash
 cd /home/pi/pi-dashboard
@@ -43,6 +63,23 @@ npm install
 cp config.example.json config.json
 nano config.json
 ```
+
+## 2a. Updates einspielen (bei Installation per Git)
+
+```bash
+cd /home/pi/pi-dashboard
+git pull
+npm install
+sudo systemctl restart dashboard
+```
+
+`npm install` aktualisiert dabei nur wirklich geänderte Abhängigkeiten
+(z.B. wenn `package.json` sich geändert hat) und kann bei unveränderten
+Abhängigkeiten übersprungen werden. Läuft das Dashboard nicht als
+systemd-Dienst, stattdessen den manuell laufenden `npm start`-Prozess
+beenden und neu starten. `config.json` ist per `.gitignore` von Git
+ausgenommen und bleibt bei `git pull` unangetastet – eigene Einstellungen
+gehen also nicht verloren.
 
 ## 3. Konfiguration (`config.json`)
 
