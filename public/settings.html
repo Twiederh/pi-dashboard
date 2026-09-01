@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard – Einstellungen</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="css/settings.css">
+</head>
+<body>
+  <div class="page">
+    <h1>Dashboard – Einstellungen</h1>
+    <div id="status" class="status"></div>
+
+    <section>
+      <h2>Kalender (iCal-Feeds)</h2>
+      <p class="hint">z.B. deine öffentlichen iCloud/Google/Outlook-Kalenderlinks.</p>
+      <div id="calendars-list" class="row-list"></div>
+      <button type="button" id="add-calendar" class="secondary">+ Kalender hinzufügen</button>
+
+      <div class="field-grid" style="margin-top:16px;">
+        <label>Zeitraum im Voraus (Tage)
+          <input id="calendarDaysAhead" type="number" min="1">
+        </label>
+        <label>Max. Anzahl Termine
+          <input id="calendarMaxEvents" type="number" min="1">
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Fotoalben (iCloud, automatisch nach Jahreszeit)</h2>
+      <p class="hint">Für jede Jahreszeit den freigegebenen Album-Link eintragen (Format https://www.icloud.com/sharedalbum/#XXXXX).</p>
+      <div class="field-grid">
+        <label>Frühling (März–Mai)
+          <input id="album-spring" type="text" placeholder="https://www.icloud.com/sharedalbum/#...">
+        </label>
+        <label>Sommer (Juni–August)
+          <input id="album-summer" type="text" placeholder="https://www.icloud.com/sharedalbum/#...">
+        </label>
+        <label>Herbst (September–November)
+          <input id="album-autumn" type="text" placeholder="https://www.icloud.com/sharedalbum/#...">
+        </label>
+        <label>Winter (Dezember–Februar)
+          <input id="album-winter" type="text" placeholder="https://www.icloud.com/sharedalbum/#...">
+        </label>
+        <label>Aktualisierung (Minuten)
+          <input id="album-refresh" type="number" min="1">
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Nachrichten (RSS)</h2>
+      <div class="field-grid">
+        <label>Feed-URL
+          <input id="rss-url" type="text">
+        </label>
+        <label>Anzahl Meldungen
+          <input id="rss-maxItems" type="number" min="1">
+        </label>
+        <label>Aktualisierung (Minuten)
+          <input id="rss-refresh" type="number" min="1">
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Wetter (Standort)</h2>
+      <div class="field-grid">
+        <label>Breitengrad
+          <input id="weather-lat" type="number" step="any">
+        </label>
+        <label>Längengrad
+          <input id="weather-lon" type="number" step="any">
+        </label>
+        <label>Zeitzone
+          <input id="weather-tz" type="text" placeholder="Europe/Berlin">
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Home Assistant</h2>
+      <div class="field-grid">
+        <label>Adresse (baseUrl)
+          <input id="ha-baseUrl" type="text" placeholder="http://homeassistant.local:8123">
+        </label>
+        <label>Long-Lived Access Token
+          <input id="ha-token" type="text">
+        </label>
+      </div>
+
+      <h3>Sensoren (z.B. Temperatur, Luftfeuchtigkeit, ...)</h3>
+      <p class="hint">Beliebig viele Sensoren – erscheinen unten im Dashboard.</p>
+      <div id="sensors-list" class="row-list"></div>
+      <button type="button" id="add-sensor" class="secondary">+ Sensor hinzufügen</button>
+
+      <h3 style="margin-top:20px;">Müllkalender-Sensor (als Text)</h3>
+      <div class="field-grid">
+        <label>Entity-ID
+          <input id="trash-entityId" type="text" placeholder="sensor.muellkalender">
+        </label>
+        <label>Anzeigename
+          <input id="trash-label" type="text" placeholder="Müllabfuhr">
+        </label>
+      </div>
+
+      <h3 style="margin-top:20px;">Kalender-Entities (z.B. Waste Collection Schedule)</h3>
+      <p class="hint">Entity-IDs, die mit "calendar." beginnen – erscheinen als echte Termine im Kalenderraster.</p>
+      <div id="ha-calendars-list" class="row-list"></div>
+      <button type="button" id="add-ha-calendar" class="secondary">+ HA-Kalender hinzufügen</button>
+    </section>
+
+    <section>
+      <h2>Hintergrundbild</h2>
+      <div class="field-grid">
+        <label>Wechselintervall (Sekunden)
+          <input id="bg-rotate" type="number" min="5">
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Erweitert</h2>
+      <div class="field-grid">
+        <label>Port (HTTP)
+          <input id="port" type="number">
+        </label>
+        <label class="checkbox-label">
+          <input id="https-enabled" type="checkbox"> HTTPS aktivieren
+        </label>
+        <label>HTTPS-Port
+          <input id="https-port" type="number">
+        </label>
+        <label>Zertifikat-Pfad (fullchain.pem)
+          <input id="https-cert" type="text">
+        </label>
+        <label>Key-Pfad (privkey.pem)
+          <input id="https-key" type="text">
+        </label>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button type="button" id="save-btn" class="primary">Speichern</button>
+      <button type="button" id="restart-btn" class="danger">Dienst neu starten</button>
+    </div>
+    <p class="hint">
+      "Speichern" übernimmt die Werte sofort (ohne Neustart). Für einen
+      vollständigen Neustart (z.B. nach Aktivieren von HTTPS) den Button
+      "Dienst neu starten" verwenden – funktioniert nur zuverlässig, wenn
+      das Dashboard als systemd-Dienst läuft.
+    </p>
+  </div>
+
+  <script src="js/settings.js"></script>
+</body>
+</html>

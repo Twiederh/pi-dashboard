@@ -1,0 +1,69 @@
+{
+  "port": 3000,
+
+  "https": {
+    "enabled": false,
+    "port": 3443,
+    "certPath": "/etc/letsencrypt/live/DEINE-DOMAIN/fullchain.pem",
+    "keyPath": "/etc/letsencrypt/live/DEINE-DOMAIN/privkey.pem"
+  },
+
+  "calendars": [
+    { "name": "Thomas", "url": "https://example.com/pfad/zu/kalender1.ics", "color": "#4FC3F7" },
+    { "name": "Petra",  "url": "https://example.com/pfad/zu/kalender2.ics", "color": "#66FF66" }
+  ],
+  "calendarDaysAhead": 28,
+  "calendarMaxEvents": 150,
+
+  "icloudAlbums": {
+    "spring": {
+      "shareUrl": "https://www.icloud.com/sharedalbum/#B0abFruehling",
+      "refreshMinutes": 30
+    },
+    "summer": {
+      "shareUrl": "https://www.icloud.com/sharedalbum/#B0abSommer",
+      "refreshMinutes": 30
+    },
+    "autumn": {
+      "shareUrl": "https://www.icloud.com/sharedalbum/#B0abHerbst",
+      "refreshMinutes": 30
+    },
+    "winter": {
+      "shareUrl": "https://www.icloud.com/sharedalbum/#B0abWinter",
+      "refreshMinutes": 30
+    }
+  },
+
+  "rss": {
+    "url": "https://www.tagesschau.de/xml/rss2",
+    "maxItems": 10,
+    "refreshMinutes": 15
+  },
+
+  "weather": {
+    "latitude": 52.52,
+    "longitude": 13.405,
+    "timezone": "Europe/Berlin"
+  },
+
+  "homeAssistant": {
+    "baseUrl": "http://homeassistant.local:8123",
+    "token": "DEIN_LONG_LIVED_ACCESS_TOKEN",
+    "sensors": [
+      { "entityId": "sensor.aussentemperatur", "label": "Außen", "unit": "°C" },
+      { "entityId": "sensor.luftfeuchtigkeit_aussen", "label": "Luftfeuchte außen", "unit": "%" }
+    ],
+    "trashCalendar": {
+      "entityId": "sensor.muellkalender",
+      "label": "Müllabfuhr"
+    },
+    "calendars": [
+      { "entityId": "calendar.muelltonne_restmull", "name": "Restmüll", "color": "#FF3EA5" },
+      { "entityId": "calendar.muelltonne_gelber_sack", "name": "Gelber Sack", "color": "#FF3EA5" }
+    ]
+  },
+
+  "background": {
+    "rotateSeconds": 45
+  }
+}

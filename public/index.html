@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="bg-layer-a" class="bg-layer"></div>
+  <div id="bg-layer-b" class="bg-layer"></div>
+  <div class="overlay"></div>
+
+  <div class="dashboard">
+    <div class="header-row">
+      <div class="clock-wrap">
+        <span id="clock-time" class="clock"></span><span id="clock-seconds" class="clock-seconds"></span>
+      </div>
+      <div id="date" class="date"></div>
+    </div>
+
+    <div id="calendar-grid" class="calendar-grid"></div>
+
+    <div class="spacer"></div>
+
+    <div class="bottom-section">
+      <div class="news-block">
+        <h1 id="news-headline" class="news-headline"></h1>
+        <p id="news-subtitle" class="news-subtitle"></p>
+      </div>
+
+      <div class="weather-row">
+        <div class="weather-side">
+          <div class="weather-mini"><span id="wind-info"></span></div>
+          <div class="weather-mini"><span id="sunset-info"></span></div>
+        </div>
+
+        <div class="weather-now">
+          <span id="weather-icon-now" class="weather-icon-now"></span>
+          <span id="weather-temp-now" class="weather-temp-now"></span>
+        </div>
+
+        <div id="forecast-days" class="forecast-days"></div>
+      </div>
+
+      <div class="footer-line">
+        <div id="sensors" class="sensors"></div>
+        <div id="trash-info" class="trash-info"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

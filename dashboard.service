@@ -1,0 +1,15 @@
+[Unit]
+Description=Pi Dashboard Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Pfad ggf. anpassen, falls das Projekt woanders liegt
+WorkingDirectory=/home/pi/pi-dashboard
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+User=pi
+
+[Install]
+WantedBy=multi-user.target

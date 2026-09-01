@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Lokale, private Konfiguration (enthält Zugangsdaten, siehe README)
+config.json
+
+# Foto-Cache (wird automatisch neu befüllt)
+cache/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+
+# Env
+.env
+.env.local
