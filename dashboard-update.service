@@ -1,0 +1,13 @@
+[Unit]
+Description=Pi Dashboard – automatisches Update aus Git
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Pfad wird von scripts/install-autoupdate.sh automatisch eingetragen
+ExecStart=/home/pi/pi-dashboard/scripts/update.sh
+# Läuft als root, damit der Dashboard-Dienst neu gestartet werden kann.
+# Git und npm führt das Skript selbst als Besitzer des Projektordners aus.
+User=root
+TimeoutStartSec=15min

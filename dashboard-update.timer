@@ -1,0 +1,12 @@
+[Unit]
+Description=Pi Dashboard – täglich nach Updates suchen
+
+[Timer]
+# Jede Nacht um 03:30 (plus bis zu 15 Minuten Zufallsverzögerung).
+# Persistent=true holt einen verpassten Lauf nach, wenn der Pi aus war.
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

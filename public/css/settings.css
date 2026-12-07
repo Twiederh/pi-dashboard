@@ -133,3 +133,18 @@ button.danger:hover { background: #963939; }
 }
 .status.ok { color: #7CFC8A; }
 .status.error { color: #ff8a8a; }
+
+/* ---------- Version & Updates ---------- */
+.update-info { margin: 0 0 8px; }
+.update-info.available { color: #ffd479; font-weight: 600; }
+.update-commits { margin: 0 0 12px; padding-left: 20px; font-size: 0.85rem; opacity: 0.85; }
+.update-commits:empty { display: none; }
+.update-log {
+  max-height: 240px;
+  overflow: auto;
+  font-size: 0.75rem;
+  background: rgba(0, 0, 0, 0.3);
+  padding: 8px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+}

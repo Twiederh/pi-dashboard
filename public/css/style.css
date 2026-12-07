@@ -138,6 +138,17 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.grid-event-time {
+  font-weight: 500;
+  opacity: 0.85;
+  margin-right: 0.35em;
+  font-variant-numeric: tabular-nums;
+}
+.week-bar-time {
+  font-weight: 500;
+  margin-right: 0.4em;
+  font-variant-numeric: tabular-nums;
+}
 .grid-event-more {
   font-size: 0.85rem;
   opacity: 0.7;

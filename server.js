@@ -9,6 +9,7 @@ const Parser = require('rss-parser');
 const cache = require('./lib/cache');
 const { getSharedAlbumPhotos } = require('./lib/icloud');
 const { cachePhotosLocally, CACHE_DIR } = require('./lib/photoCache');
+const updater = require('./lib/updater');
 
 // ---------- Konfiguration laden ----------
 const configPath = path.join(__dirname, 'config.json');
@@ -74,6 +75,43 @@ app.post('/api/restart', (req, res) => {
   setTimeout(() => process.exit(1), 300);
 });
 
+// ---------- Dashboard-Konfiguration (ohne Zugangsdaten) ----------
+// Das Dashboard selbst braucht nur wenige, unkritische Werte. Diese kommen
+// hierüber statt über /api/config, damit der Home-Assistant-Token nicht bei
+// jedem Kalender-Refresh an den Kiosk-Browser geht. "build" ändert sich mit
+// jeder neuen Version – das Frontend lädt sich dann automatisch neu.
+app.get('/api/client-config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    calendarDaysAhead: config.calendarDaysAhead || 28,
+    backgroundRotateSeconds: (config.background && config.background.rotateSeconds) || 45,
+    build: updater.getVersionInfo().build
+  });
+});
+
+// ---------- Version & Updates (Einstellungsseite) ----------
+app.get('/api/version', (req, res) => {
+  res.json(updater.getVersionInfo());
+});
+
+app.get('/api/update', async (req, res) => {
+  try {
+    const status = await updater.checkForUpdate({ force: req.query.force === '1' });
+    res.json({ ...updater.getVersionInfo(), ...status, log: updater.readUpdateLog() });
+  } catch (e) {
+    res.status(500).json({ error: `Update-Prüfung fehlgeschlagen: ${e.message}`, log: updater.readUpdateLog() });
+  }
+});
+
+app.post('/api/update', async (req, res) => {
+  try {
+    await updater.triggerUpdate();
+    res.json({ ok: true, message: 'Update gestartet – das Dashboard startet gleich neu.' });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ---------- Kalender (mehrere iCal-Feeds zusammenführen) ----------
 
 // Ganztägige Termine werden als UTC-Mitternacht des jeweiligen Kalendertags
@@ -87,20 +125,67 @@ function asUtcMidnight(year, month, day) {
   return new Date(Date.UTC(year, month, day));
 }
 
-function toEvent(ev, start, cal) {
-  const isAllDay = ev.datetype === 'date';
-  const durationMs = ev.end && ev.start ? ev.end.getTime() - ev.start.getTime() : 0;
-  const endLocal = new Date(start.getTime() + durationMs);
+const pad2 = n => String(n).padStart(2, '0');
+function isoDayUTC(d) {
+  d = new Date(d);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+}
+function isoDayLocal(d) {
+  d = new Date(d);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+// Wandelt eine von node-ical expandierte Termin-Instanz in das Format für
+// das Frontend um. Ganztägige Instanzen liefert node-ical als lokale
+// Mitternacht – daraus wird das UTC-kodierte Kalenderdatum (siehe oben).
+function toEvent(instance, cal) {
+  const { start, end, isFullDay } = instance;
+  // Ohne DTEND/DURATION: ganztägig = 1 Tag, mit Uhrzeit = Zeitpunkt
+  const safeEnd = end && end > start
+    ? end
+    : new Date(start.getTime() + (isFullDay ? 86400000 : 0));
 
   return {
-    title: ev.summary || '(ohne Titel)',
-    start: isAllDay ? asUtcMidnight(start.getFullYear(), start.getMonth(), start.getDate()) : start,
-    end: isAllDay ? asUtcMidnight(endLocal.getFullYear(), endLocal.getMonth(), endLocal.getDate()) : endLocal,
-    allDay: isAllDay,
-    location: ev.location || '',
+    title: instance.summary || '(ohne Titel)',
+    start: isFullDay ? asUtcMidnight(start.getFullYear(), start.getMonth(), start.getDate()) : start,
+    end: isFullDay ? asUtcMidnight(safeEnd.getFullYear(), safeEnd.getMonth(), safeEnd.getDate()) : safeEnd,
+    allDay: isFullDay,
+    location: (instance.event && instance.event.location) || '',
     calendar: cal.name,
     color: cal.color || '#90A4AE'
   };
+}
+
+// Alle Termine eines iCal-Feeds im Zeitraum holen. expandRecurringEvent
+// expandiert Serien und berücksichtigt dabei gelöschte (EXDATE) und
+// verschobene/geänderte Einzeltermine (RECURRENCE-ID); mit expandOngoing
+// erscheinen auch Termine, die vor dem Zeitraum begonnen haben und noch laufen.
+async function fetchIcalEvents(cal, from, to) {
+  const data = await ical.async.fromURL(cal.url);
+  const events = [];
+  for (const key in data) {
+    const ev = data[key];
+    if (!ev || ev.type !== 'VEVENT' || !ev.start) continue;
+    if (String(ev.status || '').toUpperCase() === 'CANCELLED') continue;
+
+    const instances = ical.expandRecurringEvent(ev, { from, to, expandOngoing: true });
+    for (const inst of instances) {
+      if (inst.event && String(inst.event.status || '').toUpperCase() === 'CANCELLED') continue;
+      events.push(toEvent(inst, cal));
+    }
+  }
+  return events;
+}
+
+// Erster Tag der angezeigten Rasteransicht: Montag der aktuellen Woche
+// (lokale Zeit). So sind auch die bereits vergangenen Tage der laufenden
+// Woche und heute schon begonnene Termine im Raster gefüllt.
+function startOfWeekMonday(date = new Date()) {
+  const d = new Date(date);
+  const day = d.getDay(); // 0 = Sonntag
+  d.setDate(d.getDate() + (day === 0 ? -6 : 1 - day));
+  d.setHours(0, 0, 0, 0);
+  return d;
 }
 
 // Termine aus einer Home-Assistant-Kalender-Entity holen, z.B. den
@@ -151,53 +236,52 @@ app.get('/api/calendar', async (req, res) => {
 
   try {
     const daysAhead = config.calendarDaysAhead || 28; // Standard: 4 Wochen
-    const now = new Date();
-    const until = new Date(now.getTime() + daysAhead * 86400000);
-    let allEvents = [];
+    // Genau den Zeitraum abfragen, den das Raster anzeigt: ab Montag dieser
+    // Woche, so viele volle Wochen, wie zur Abdeckung von daysAhead nötig.
+    const weeks = Math.max(1, Math.ceil(daysAhead / 7));
+    const from = startOfWeekMonday();
+    const until = new Date(from);
+    until.setDate(from.getDate() + weeks * 7);
+    until.setMilliseconds(-1); // Sonntag 23:59:59.999 der letzten Woche
 
-    for (const cal of config.calendars || []) {
-      try {
-        const data = await ical.async.fromURL(cal.url);
-        for (const key in data) {
-          const ev = data[key];
-          if (ev.type !== 'VEVENT') continue;
-
-          if (ev.rrule) {
-            // Wiederkehrende Termine im Zeitraum expandieren
-            const dates = ev.rrule.between(now, until, true);
-            for (const d of dates) {
-              allEvents.push(toEvent(ev, d, cal));
-            }
-          } else if (ev.start && ev.start >= now && ev.start <= until) {
-            allEvents.push(toEvent(ev, ev.start, cal));
-          }
-        }
-      } catch (e) {
-        console.error(`Kalender "${cal.name}" konnte nicht geladen werden:`, e.message);
-      }
-    }
-
-    // Zusätzlich Kalender-Entities aus Home Assistant einbinden
-    // (z.B. "Waste Collection Schedule" Müllabfuhr-Kalender)
+    // Alle Quellen parallel abfragen (statt nacheinander) – ein langsamer
+    // oder nicht erreichbarer Kalender bremst die anderen nicht mehr aus.
     const ha = config.homeAssistant;
-    if (ha && ha.baseUrl && ha.token) {
-      for (const calCfg of ha.calendars || []) {
-        try {
-          const haEvents = await fetchHaCalendarEvents(ha, calCfg, now, until);
-          allEvents.push(...haEvents);
-        } catch (e) {
-          console.error(
-            `HA-Kalender "${calCfg.name || calCfg.entityId}" konnte nicht geladen werden:`,
-            e.message
-          );
-        }
-      }
-    }
+    const haCalendars = ha && ha.baseUrl && ha.token ? ha.calendars || [] : [];
+    const sources = [
+      ...(config.calendars || []).filter(c => c && c.url).map(cal => ({
+        label: `Kalender "${cal.name}"`,
+        load: () => fetchIcalEvents(cal, from, until)
+      })),
+      // Zusätzlich Kalender-Entities aus Home Assistant einbinden
+      // (z.B. "Waste Collection Schedule" Müllabfuhr-Kalender)
+      ...haCalendars.filter(c => c && c.entityId).map(calCfg => ({
+        label: `HA-Kalender "${calCfg.name || calCfg.entityId}"`,
+        load: () => fetchHaCalendarEvents(ha, calCfg, from, until)
+      }))
+    ];
 
-    allEvents.sort((a, b) => new Date(a.start) - new Date(b.start));
+    const results = await Promise.allSettled(sources.map(s => s.load()));
+    let allEvents = [];
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled') allEvents.push(...r.value);
+      else console.error(`${sources[i].label} konnte nicht geladen werden:`, r.reason && r.reason.message);
+    });
+
+    // Sortierung: nach Tag, innerhalb eines Tages ganztägige Termine zuerst,
+    // danach Termine mit Uhrzeit chronologisch.
+    allEvents.sort((a, b) => {
+      const ka = a.allDay ? isoDayUTC(a.start) : isoDayLocal(a.start);
+      const kb = b.allDay ? isoDayUTC(b.start) : isoDayLocal(b.start);
+      if (ka !== kb) return ka < kb ? -1 : 1;
+      if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+      return new Date(a.start) - new Date(b.start);
+    });
     allEvents = allEvents.slice(0, config.calendarMaxEvents || 150);
 
-    cache.set(cacheKey, allEvents, 10 * 60 * 1000);
+    // Ist eine Quelle ausgefallen, schon nach 2 statt 10 Minuten neu versuchen
+    const anyFailed = results.some(r => r.status === 'rejected');
+    cache.set(cacheKey, allEvents, (anyFailed ? 2 : 10) * 60 * 1000);
     res.json(allEvents);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -363,6 +447,8 @@ const port = config.port || 3000;
 // Explizit auf allen Netzwerk-Schnittstellen lauschen, damit das Dashboard
 // von jedem Gerät im selben LAN erreichbar ist (nicht nur vom Pi selbst).
 http.createServer(app).listen(port, '0.0.0.0', () => {
+  const v = updater.getVersionInfo();
+  console.log(`Pi Dashboard ${v.build}`);
   console.log(`Dashboard (HTTP) läuft auf http://localhost:${port}`);
   console.log(`Im LAN erreichbar über http://<IP-des-Pi>:${port}`);
 });

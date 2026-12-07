@@ -7,8 +7,34 @@ const REFRESH = {
   trash: 30 * 60 * 1000
 };
 
-const BACKGROUND_ROTATE_MS = 45000; // an config.background.rotateSeconds anpassen
 const NEWS_ROTATE_MS = 18000;
+// Wie oft geprüft wird, ob auf dem Server eine neue Version läuft (z.B. nach
+// einem automatischen Update). Dann lädt sich die Seite selbst neu, damit
+// der Kiosk-Browser nicht mit altem JavaScript/CSS weiterläuft.
+const VERSION_CHECK_MS = 2 * 60 * 1000;
+
+// Werte aus /api/client-config (enthält bewusst KEINE Zugangsdaten)
+let clientConfig = { calendarDaysAhead: 28, backgroundRotateSeconds: 45, build: null };
+
+async function loadClientConfig() {
+  try {
+    const res = await fetch('/api/client-config', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const cfg = await res.json();
+    if (clientConfig.build && cfg.build && cfg.build !== clientConfig.build) {
+      console.log(`Neue Version ${cfg.build} erkannt – Seite wird neu geladen`);
+      window.location.reload();
+      return cfg;
+    }
+    const rotateChanged = cfg.backgroundRotateSeconds !== clientConfig.backgroundRotateSeconds;
+    clientConfig = cfg;
+    if (rotateChanged) restartPhotoRotation();
+    return cfg;
+  } catch (e) {
+    // Server gerade nicht erreichbar (z.B. Neustart nach Update) – später erneut
+    return null;
+  }
+}
 
 // ---------- Uhr (mit kleinen Sekunden hochgestellt) ----------
 function updateClock() {
@@ -62,7 +88,12 @@ function showNextPhoto() {
   activeLayer = showing === layerA ? 'a' : 'b';
   photoIndex++;
 }
-setInterval(showNextPhoto, BACKGROUND_ROTATE_MS);
+let photoTimer = null;
+function restartPhotoRotation() {
+  if (photoTimer) clearInterval(photoTimer);
+  const seconds = Math.max(5, Number(clientConfig.backgroundRotateSeconds) || 45);
+  photoTimer = setInterval(showNextPhoto, seconds * 1000);
+}
 
 // ---------- Kalender: 4-Wochen-Rasteransicht (dünne Linien) ----------
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -109,9 +140,21 @@ function formatEventTime(iso) {
   return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 }
 
+// Nur einfache CSS-Farbwerte zulassen (#hex, rgb(...), Farbnamen)
+function safeColor(c) {
+  return /^[#a-zA-Z0-9(),.%\s-]{1,40}$/.test(String(c || '')) ? c : '#90A4AE';
+}
+
+// HTML für einen Termin in einer Tageszelle: bei Terminen mit Uhrzeit wird
+// die Anfangszeit vorangestellt, ganztägige Termine zeigen nur den Titel.
+function eventHtml(ev) {
+  const time = ev.allDay ? '' : `<span class="grid-event-time">${formatEventTime(ev.start)}</span>`;
+  return `<div class="grid-event${ev.allDay ? ' all-day' : ''}" style="color:${safeColor(ev.color)}">${time}${escapeHtml(ev.title)}</div>`;
+}
+
 function escapeHtml(str) {
   const div = document.createElement('div');
-  div.textContent = str;
+  div.textContent = str == null ? '' : String(str);
   return div.innerHTML;
 }
 
@@ -143,7 +186,12 @@ function renderWeekBars(weekBars) {
       .map(b => {
         const left = (b.colStart / 7) * 100;
         const width = ((b.colEnd - b.colStart + 1) / 7) * 100;
-        return `<div class="week-bar" style="left:${left}%;width:${width}%;background:${b.color}">${escapeHtml(b.title)}</div>`;
+        // Mehrtägige Termine mit Uhrzeit: Anfangszeit nur im Abschnitt zeigen,
+        // in dem der Termin tatsächlich beginnt (nicht in Folgewochen).
+        const time = !b.allDay && b.startsThisWeek
+          ? `<span class="week-bar-time">${formatEventTime(b.start)}</span>`
+          : '';
+        return `<div class="week-bar" style="left:${left}%;width:${width}%;background:${safeColor(b.color)}">${time}${escapeHtml(b.title)}</div>`;
       })
       .join('');
     return `<div class="week-bars-lane">${barsHtml}</div>`;
@@ -154,11 +202,10 @@ function renderWeekBars(weekBars) {
 
 async function loadCalendar() {
   try {
-    const [configRes, eventsRes] = await Promise.all([fetch('/api/config'), fetch('/api/calendar')]);
-    const cfg = await configRes.json();
-    const events = await eventsRes.json();
-    const daysAhead = cfg.calendarDaysAhead || 28;
-    renderCalendarGrid(events, daysAhead);
+    const res = await fetch('/api/calendar');
+    const events = await res.json();
+    if (!Array.isArray(events)) throw new Error(events && events.error ? events.error : 'Ungültige Antwort');
+    renderCalendarGrid(events, clientConfig.calendarDaysAhead || 28);
   } catch (e) {
     console.error('Kalender konnte nicht geladen werden', e);
   }
@@ -235,7 +282,9 @@ function renderCalendarGrid(events, daysAhead) {
             colEnd = i;
           }
         }
-        return colStart === -1 ? null : { ...ev, colStart, colEnd };
+        if (colStart === -1) return null;
+        const startsThisWeek = dateKey(weekDays[colStart]) === ev.startKey;
+        return { ...ev, colStart, colEnd, startsThisWeek };
       })
       .filter(Boolean);
 
@@ -254,13 +303,15 @@ function renderCalendarGrid(events, daysAhead) {
       if (key === todayKey) cell.classList.add('today');
       if (day.getMonth() !== today.getMonth()) cell.classList.add('other-month');
 
-      const dayEvents = eventsByDay[key] || [];
+      // Ganztägige Termine zuerst, danach chronologisch nach Anfangszeit
+      const dayEvents = (eventsByDay[key] || []).slice().sort((a, b) => {
+        if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+        return new Date(a.start) - new Date(b.start);
+      });
       const shown = dayEvents.slice(0, maxShow);
       const more = dayEvents.length - shown.length;
 
-      const eventsHtml = shown
-        .map(ev => `<div class="grid-event" style="color:${ev.color}">${escapeHtml(ev.title)}</div>`)
-        .join('');
+      const eventsHtml = shown.map(eventHtml).join('');
 
       cell.innerHTML = `
         <div class="grid-day-number">${day.getDate()}</div>
@@ -286,7 +337,9 @@ let newsIndex = 0;
 async function loadNews() {
   try {
     const res = await fetch('/api/news');
-    newsItems = await res.json();
+    const items = await res.json();
+    if (!Array.isArray(items)) return;
+    newsItems = items;
     newsIndex = 0;
     showNewsItem();
   } catch (e) {
@@ -344,9 +397,11 @@ const ICONS = {
 const WEATHER_CODE_ICON = {
   0: 'sun', 1: 'partlyCloud', 2: 'partlyCloud', 3: 'cloud',
   45: 'fog', 48: 'fog',
-  51: 'rain', 61: 'rain', 63: 'rain', 65: 'rain', 80: 'rain',
-  71: 'snow', 73: 'snow', 75: 'snow',
-  95: 'thunder'
+  51: 'rain', 53: 'rain', 55: 'rain', 56: 'rain', 57: 'rain',
+  61: 'rain', 63: 'rain', 65: 'rain', 66: 'rain', 67: 'rain',
+  80: 'rain', 81: 'rain', 82: 'rain',
+  71: 'snow', 73: 'snow', 75: 'snow', 77: 'snow', 85: 'snow', 86: 'snow',
+  95: 'thunder', 96: 'thunder', 99: 'thunder'
 };
 
 function weatherIcon(code) {
@@ -412,8 +467,11 @@ async function loadSensors() {
   try {
     const res = await fetch('/api/sensors');
     const sensors = await res.json();
+    if (!Array.isArray(sensors)) return;
     const el = document.getElementById('sensors');
-    el.innerHTML = sensors.map(s => `<div>${s.label}: ${s.value} ${s.unit}</div>`).join('');
+    el.innerHTML = sensors
+      .map(s => `<div>${escapeHtml(s.label)}: ${escapeHtml(s.value)} ${escapeHtml(s.unit)}</div>`)
+      .join('');
   } catch (e) {
     console.error('Sensoren konnten nicht geladen werden', e);
   }
@@ -429,15 +487,18 @@ async function loadTrash() {
       el.innerHTML = '';
       return;
     }
-    el.innerHTML = `🗑️ ${data.label}: <strong>${data.state}</strong>`;
+    el.innerHTML = `🗑️ ${escapeHtml(data.label)}: <strong>${escapeHtml(data.state)}</strong>`;
   } catch (e) {
     console.error('Müllkalender konnte nicht geladen werden', e);
   }
 }
 
 // ---------- Initial laden + Intervalle setzen ----------
+loadClientConfig().finally(() => {
+  restartPhotoRotation();
+  loadCalendar();
+});
 loadPhotos().then(showNextPhoto);
-loadCalendar();
 loadNews();
 loadWeather();
 loadSensors();
@@ -449,3 +510,4 @@ setInterval(loadNews, REFRESH.news);
 setInterval(loadWeather, REFRESH.weather);
 setInterval(loadSensors, REFRESH.sensors);
 setInterval(loadTrash, REFRESH.trash);
+setInterval(loadClientConfig, VERSION_CHECK_MS);

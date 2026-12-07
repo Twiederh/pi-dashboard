@@ -141,6 +141,25 @@
       </div>
     </section>
 
+    <section>
+      <h2>Version &amp; Updates</h2>
+      <p class="hint" id="version-info">Version wird ermittelt...</p>
+      <p id="update-info" class="update-info"></p>
+      <ul id="update-commits" class="update-commits"></ul>
+      <div class="actions">
+        <button type="button" id="check-update-btn" class="secondary">Nach Updates suchen</button>
+        <button type="button" id="install-update-btn" class="primary" hidden>Jetzt aktualisieren</button>
+      </div>
+      <details>
+        <summary class="hint">Update-Protokoll</summary>
+        <pre id="update-log" class="update-log">–</pre>
+      </details>
+      <p class="hint">
+        Automatische Updates (jede Nacht) einmalig auf dem Pi einrichten mit
+        <code>sudo scripts/install-autoupdate.sh</code> – siehe README.
+      </p>
+    </section>
+
     <div class="actions">
       <button type="button" id="save-btn" class="primary">Speichern</button>
       <button type="button" id="restart-btn" class="danger">Dienst neu starten</button>

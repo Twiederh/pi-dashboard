@@ -216,6 +216,95 @@ async function restartService() {
   }
 }
 
+// ---------- Version & Updates ----------
+function formatDateTime(iso) {
+  return iso ? new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+}
+
+function renderUpdateStatus(data) {
+  const versionEl = document.getElementById('version-info');
+  const infoEl = document.getElementById('update-info');
+  const commitsEl = document.getElementById('update-commits');
+  const installBtn = document.getElementById('install-update-btn');
+
+  if (data.version) {
+    versionEl.textContent =
+      `Installiert: Version ${data.version}` +
+      (data.commit ? ` (Commit ${data.commit} vom ${formatDateTime(data.commitDate)})` : '') +
+      ` – Dienst läuft seit ${formatDateTime(data.startedAt)}`;
+  }
+
+  document.getElementById('update-log').textContent =
+    data.log && data.log.length ? data.log.join('\n') : 'Noch keine Einträge.';
+
+  infoEl.className = 'update-info';
+  commitsEl.innerHTML = '';
+  installBtn.hidden = true;
+
+  if (data.error) {
+    infoEl.textContent = data.error;
+    infoEl.classList.add('status', 'error');
+    return;
+  }
+  if (data.supported === false) {
+    infoEl.textContent = data.reason;
+    return;
+  }
+  if (data.updateAvailable) {
+    infoEl.textContent = `Neue Version verfügbar (${data.behind} Änderung${data.behind === 1 ? '' : 'en'}):`;
+    infoEl.classList.add('available');
+    commitsEl.innerHTML = data.commits.map(c => `<li>${esc(c)}</li>`).join('');
+    installBtn.hidden = false;
+    if (data.dirty) {
+      infoEl.textContent += ' Achtung: Auf dem Pi gibt es lokale Änderungen an Projektdateien – das Update wird deshalb abgebrochen.';
+    }
+  } else {
+    infoEl.textContent = `Das Dashboard ist aktuell (geprüft ${formatDateTime(data.checkedAt)}).`;
+  }
+}
+
+async function loadUpdateStatus(force) {
+  const infoEl = document.getElementById('update-info');
+  infoEl.className = 'update-info';
+  infoEl.textContent = 'Suche nach Updates...';
+  try {
+    const res = await fetch(`/api/update${force ? '?force=1' : ''}`);
+    renderUpdateStatus(await res.json());
+  } catch (e) {
+    renderUpdateStatus({ error: `Update-Prüfung fehlgeschlagen: ${e.message}` });
+  }
+}
+
+async function installUpdate() {
+  if (!confirm('Update jetzt installieren? Das Dashboard startet dabei kurz neu.')) return;
+  setStatus('Update wird gestartet...', '');
+  try {
+    const before = await (await fetch('/api/version')).json();
+    const res = await fetch('/api/update', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    setStatus(data.message, 'ok');
+
+    // Warten, bis der Dienst mit neuer Version wieder antwortet (max. 5 Min.)
+    const deadline = Date.now() + 5 * 60 * 1000;
+    const poll = async () => {
+      try {
+        const v = await (await fetch('/api/version', { cache: 'no-store' })).json();
+        if (v.build !== before.build) {
+          setStatus(`Update installiert – jetzt Version ${v.build}.`, 'ok');
+          return loadUpdateStatus(true);
+        }
+      } catch (e) { /* Dienst startet gerade neu */ }
+      if (Date.now() < deadline) return setTimeout(poll, 3000);
+      setStatus('Keine neue Version erkannt – bitte das Update-Protokoll prüfen.', 'error');
+      loadUpdateStatus(true);
+    };
+    setTimeout(poll, 3000);
+  } catch (e) {
+    setStatus(e.message, 'error');
+  }
+}
+
 // ---------- Initialisierung ----------
 wireAddRemove('calendars-list', 'add-calendar', calendarRowHtml);
 wireAddRemove('sensors-list', 'add-sensor', sensorRowHtml);
@@ -223,5 +312,8 @@ wireAddRemove('ha-calendars-list', 'add-ha-calendar', haCalendarRowHtml);
 
 document.getElementById('save-btn').addEventListener('click', saveConfig);
 document.getElementById('restart-btn').addEventListener('click', restartService);
+document.getElementById('check-update-btn').addEventListener('click', () => loadUpdateStatus(true));
+document.getElementById('install-update-btn').addEventListener('click', installUpdate);
 
 loadConfig().catch(e => setStatus(`Fehler beim Laden: ${e.message}`, 'error'));
+loadUpdateStatus(false);

@@ -4,6 +4,7 @@ Ein einfaches, selbst gehostetes Dashboard im Stil von DAKboard – läuft kompl
 lokal auf deinem Raspberry Pi. Zeigt:
 
 - Termine der **nächsten 4 Wochen** aus **zwei (oder mehr) iCal-Kalendern**
+  (Termine mit Uhrzeit zeigen ihre **Anfangszeit**, z.B. „14:30 Zahnarzt“)
   sowie optional **Home-Assistant-Kalender-Entities** (z.B. der Integration
   "Waste Collection Schedule" für Müllabfuhrtermine)
 - **Müllkalender** als Text (z.B. "Nächste Abfuhr: Gelber Sack") direkt
@@ -43,13 +44,13 @@ Git ist auf Raspberry Pi OS normalerweise bereits vorinstalliert (prüfbar mit
 cd /home/pi
 git clone https://github.com/Twiederh/pi-dashboard.git
 cd pi-dashboard
-npm install
+npm ci --omit=dev
 cp config.example.json config.json
 nano config.json
 ```
 
 Der Vorteil gegenüber dem manuellen Kopieren: spätere Updates lassen sich
-danach jederzeit einfach per `git pull` einspielen (siehe Abschnitt 2a).
+danach automatisch einspielen (siehe Abschnitt 2a).
 
 **Variante B: Projektordner manuell kopieren**
 
@@ -59,27 +60,76 @@ den Projektordner stattdessen z.B. per `scp` oder USB-Stick nach
 
 ```bash
 cd /home/pi/pi-dashboard
-npm install
+npm ci --omit=dev
 cp config.example.json config.json
 nano config.json
 ```
 
-## 2a. Updates einspielen (bei Installation per Git)
+## 2a. Updates (bei Installation per Git)
+
+### Automatische Updates einrichten (empfohlen, einmalig)
+
+```bash
+cd /home/pi/pi-dashboard
+git pull                              # nur beim allerersten Mal nötig
+npm ci --omit=dev                     # nur beim allerersten Mal nötig
+sudo scripts/install-autoupdate.sh
+```
+
+Das Skript richtet ein:
+
+- **`dashboard-update.timer`**: sucht jede Nacht um ca. 03:30 Uhr nach einer
+  neuen Version im Git-Repository (verpasste Läufe werden nach dem Einschalten
+  nachgeholt).
+- **`dashboard-update.service`** bzw. `scripts/update.sh`: spielt eine neue
+  Version ein – Git fast-forward, `npm ci` nur wenn sich `package.json`/
+  `package-lock.json` geändert haben, Dienst-Neustart und anschließender
+  **Health-Check**. Antwortet das Dashboard danach nicht, wird **automatisch
+  auf die vorherige Version zurückgerollt**.
+- Den Dienst `dashboard.service`, falls er noch nicht installiert ist.
+- Eine eng begrenzte sudoers-Regel (`/etc/sudoers.d/pi-dashboard`), mit der
+  der Dashboard-Nutzer genau einen Befehl darf: das Update anstoßen. Damit
+  funktioniert der Button **„Jetzt aktualisieren“** auf der
+  Einstellungsseite.
+
+Der Kiosk-Browser lädt die Seite nach einem Update **von selbst neu**
+(das Dashboard prüft alle 2 Minuten, ob auf dem Server eine neue Version
+läuft) – am Pi muss also nichts mehr angefasst werden.
+
+Nützliche Befehle:
+
+```bash
+sudo systemctl start dashboard-update.service    # sofort aktualisieren
+scripts/update.sh --check                        # nur prüfen, nichts ändern
+journalctl -u dashboard-update -n 50             # Protokoll
+systemctl list-timers dashboard-update.timer     # nächster Lauf
+sudo systemctl disable --now dashboard-update.timer   # Automatik abschalten
+```
+
+Die Uhrzeit lässt sich in `dashboard-update.timer` (`OnCalendar=`) ändern;
+danach `sudo scripts/install-autoupdate.sh` erneut ausführen.
+
+Auf der Einstellungsseite (Abschnitt **Version & Updates**) sieht man die
+installierte Version, ob eine neue verfügbar ist (inkl. Liste der
+Änderungen) und das Update-Protokoll.
+
+**Lokale Änderungen:** `config.json` ist per `.gitignore` ausgenommen und
+bleibt bei Updates unangetastet. Wurden dagegen versionierte Dateien auf dem
+Pi direkt bearbeitet (z.B. `public/js/app.js`), bricht das Update bewusst ab,
+statt sie zu überschreiben – im Protokoll steht dann, welche Dateien
+betroffen sind (`git status`; Änderungen z.B. mit `git stash` sichern).
+
+### Manuell aktualisieren
 
 ```bash
 cd /home/pi/pi-dashboard
 git pull
-npm install
+npm ci --omit=dev
 sudo systemctl restart dashboard
 ```
 
-`npm install` aktualisiert dabei nur wirklich geänderte Abhängigkeiten
-(z.B. wenn `package.json` sich geändert hat) und kann bei unveränderten
-Abhängigkeiten übersprungen werden. Läuft das Dashboard nicht als
-systemd-Dienst, stattdessen den manuell laufenden `npm start`-Prozess
-beenden und neu starten. `config.json` ist per `.gitignore` von Git
-ausgenommen und bleibt bei `git pull` unangetastet – eigene Einstellungen
-gehen also nicht verloren.
+Läuft das Dashboard nicht als systemd-Dienst, stattdessen den manuell
+laufenden `npm start`-Prozess beenden und neu starten.
 
 ## 3. Konfiguration (`config.json`)
 
@@ -336,9 +386,10 @@ Danach in derselben Autostart-Datei ergänzen:
 
 ## 8. Anpassungen
 
-- **Hintergrund-Wechselintervall**: `BACKGROUND_ROTATE_MS` in
-  `public/js/app.js` (Millisekunden)
-- **Layout/Farben**: `public/css/style.css`
+- **Hintergrund-Wechselintervall**: `background.rotateSeconds` in
+  `config.json` bzw. auf der Einstellungsseite
+- **Layout/Farben**: `public/css/style.css` (Änderungen an versionierten
+  Dateien verhindern automatische Updates, siehe Abschnitt 2a)
 - **Wie oft Daten neu geladen werden**: `REFRESH`-Objekt in
   `public/js/app.js` (Frontend-Polling) sowie die Cache-Zeiten in
   `server.js` (wie oft die externen Dienste wirklich angefragt werden)
@@ -348,7 +399,8 @@ Danach in derselben Autostart-Datei ergänzen:
 - Die iCloud-Anbindung nutzt eine inoffizielle Schnittstelle. Falls Apple
   etwas ändert, kann `lib/icloud.js` angepasst werden müssen.
 - Der Home-Assistant-Token gehört ausschließlich in `config.json` auf dem
-  Server – er wird nie an den Browser weitergegeben, da das Frontend nur
-  den eigenen `/api/sensors`-Endpunkt aufruft.
+  Server. Das Dashboard selbst bekommt ihn nie zu sehen (es nutzt nur
+  `/api/client-config`, `/api/sensors` usw.); lediglich die
+  Einstellungsseite lädt ihn, um ihn bearbeitbar zu machen.
 - `config.json` enthält Zugangsdaten und sollte nicht öffentlich geteilt
   werden (z.B. nicht in ein öffentliches Git-Repo einchecken).

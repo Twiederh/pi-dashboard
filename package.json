@@ -1,6 +1,6 @@
 {
   "name": "pi-dashboard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "DAKboard-ähnliches Dashboard für Raspberry Pi: zwei iCal-Kalender, iCloud-Fotos als Hintergrund, RSS-News, Wetter und Home-Assistant-Sensoren.",
   "main": "server.js",
   "engines": {
@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "express": "^4.19.2",
-    "node-ical": "^0.20.1",
+    "node-ical": "^0.25.6",
     "rss-parser": "^3.13.0"
   }
 }
