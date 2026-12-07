@@ -131,13 +131,21 @@ html, body {
 .grid-day-events {
   margin-top: 3px;
 }
+/* Längere Termintexte dürfen auf zwei Zeilen umbrechen, erst danach wird
+   mit "…" gekürzt. */
 .grid-event {
   font-size: 0.95rem;
   font-weight: 700;
-  white-space: nowrap;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  hyphens: auto;
 }
+.grid-event + .grid-event { margin-top: 2px; }
 .grid-event-time {
   font-weight: 500;
   opacity: 0.85;
